@@ -8,8 +8,8 @@ test (including signing up multiple accounts to verify multi-account isolation)
 Everything here runs locally. You do **not** need the production database password.
 
 > Following this with Claude Code? You can hand it this file and ask it to run
-> the steps. The only things you do by hand are installing Docker, clicking
-> around the app, and pasting the per-user migration SQL in step 3.
+> the steps. The only things you do by hand are installing Docker and clicking
+> around the app.
 
 ---
 
@@ -39,9 +39,15 @@ Starting automatically builds the schema from the baseline migrations:
 | --- | --- |
 | `00000000000000_base_schema.sql` | All tables, triggers, functions (a snapshot of production's schema) |
 | `00000000000001_local_storage_buckets.sql` | The `documents` + `backgrounds` storage buckets |
+| `20261121000000_per_user_data.sql` | `user_id` on every table + owner-only RLS (each account sees only its own rows) |
+| `20261121010000_per_user_files.sql` | Private buckets + per-user file policies (`<user id>/…` folders) |
 | `20261121020000_drop_event_contacts.sql` | Drops the unused junction table |
 
-You now have an empty local database with the app's current (single-user-era) schema.
+You now have an empty local database with the app's current multi-account schema.
+
+> The per-user migrations refuse to run only if there is **more than one** account
+> (so existing data can't be assigned to the wrong person). On an empty local
+> database there's nothing to assign, so they just apply.
 
 ---
 
@@ -75,23 +81,15 @@ never a real inbox.)
 
 ---
 
-## 3. Rehearse the multi-account rollout (the real test)
+## 3. Check multi-account isolation
 
-The per-user migrations (PRs #5 and #6) are **not** auto-applied, on purpose: they
-include a safety guard that refuses to run unless exactly **one** account exists —
-which is exactly how they run in production. So you rehearse the real sequence:
+The per-user migrations are already applied (step 1), so any two accounts you
+create are isolated from the start.
 
-1. With the stack running, **sign up your first account** in the app. This is the
-   "owner" — the stand-in for your real production account.
-2. Open the local **Studio SQL editor**: http://127.0.0.1:54323 → SQL Editor.
-3. Paste and run, **in order**:
-   - PR #5 — `supabase/migrations/20261121000000_per_user_data.sql`
-   - PR #6 — `supabase/migrations/20261121010000_per_user_files.sql`
-
-   (Get these by checking out the PR branch, or copy the SQL straight from the PR
-   on GitHub.)
-4. **Sign up a second account.**
-5. **Verify isolation:**
+1. **Sign up a first account** and add some data (a company, a document, a
+   background image).
+2. **Sign up a second account.**
+3. **Verify isolation:**
    - The second account sees **none** of the first account's data (companies,
      positions, contacts, etc.).
    - Upload a document and a background image on each account — neither account
@@ -100,11 +98,14 @@ which is exactly how they run in production. So you rehearse the real sequence:
      table should show exactly one policy with `user_id = auth.uid()`, no
      `true` / `auth_all` policies, and both buckets `public = false`.
 
-If isolation holds here, the same migrations can be trusted on production.
+> **Testing a migration against existing data?** To rehearse how a migration
+> behaves on a database that already has rows (like production), make the
+> migration file temporarily unappliable (e.g. move it out of
+> `supabase/migrations/`), `supabase db reset`, sign up one account and add data,
+> then paste the migration into the Studio SQL editor (http://127.0.0.1:54323).
 
-> **Tip:** to run the whole rehearsal again from scratch, `supabase db reset`
-> wipes the database and replays the baseline migrations (back to an empty
-> single-user schema), then repeat from step 1.
+> **Tip:** `supabase db reset` wipes the database and replays every migration,
+> back to an empty schema. Repeat from step 1.
 
 ---
 
@@ -114,7 +115,7 @@ If isolation holds here, the same migrations can be trusted on production.
 | --- | --- |
 | `supabase status` | Reprint local URLs + keys |
 | `supabase stop` | Shut the stack down (keeps your local data) |
-| `supabase db reset` | Wipe and rebuild from the baseline migrations (fresh empty DB) |
+| `supabase db reset` | Wipe and rebuild from all migrations (fresh empty DB) |
 | Studio → http://127.0.0.1:54323 | Browse tables + run SQL locally |
 
 ---

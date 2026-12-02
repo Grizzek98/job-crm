@@ -9,8 +9,10 @@
 --   4. Turns on Row Level Security, removes the existing policies on the table,
 --      and adds one policy: signed-in users can only see and change their own rows.
 --
--- Safety: the script stops without changing anything unless there is exactly one
+-- Safety: the script stops without changing anything if there is more than one
 -- user in auth.users, so existing data can't be assigned to the wrong person.
+-- With exactly one user (production) existing rows go to that user; with none
+-- (a fresh local dev database) there are no rows to assign and it just applies.
 -- It runs in one transaction, so it either applies fully or not at all.
 
 begin;
@@ -28,9 +30,9 @@ declare
   ];
 begin
   select count(*) into user_count from auth.users;
-  if user_count <> 1 then
+  if user_count > 1 then
     raise exception
-      'Expected exactly 1 user in auth.users (the current owner) but found %. '
+      'Expected at most 1 user in auth.users (the current owner) but found %. '
       'Set owner_id by hand in this script before running it.', user_count;
   end if;
   select id into owner_id from auth.users;

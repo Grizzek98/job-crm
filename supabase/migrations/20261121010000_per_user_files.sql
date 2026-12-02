@@ -9,8 +9,11 @@
 -- The app now reads these files through short-lived signed URLs instead of
 -- public URLs (see src/services/storageService.js).
 --
--- Safety: stops without changing anything unless there is exactly one user in
--- auth.users. Runs in one transaction.
+-- Safety: stops without changing anything if there is more than one user in
+-- auth.users, so existing files can't be assigned to the wrong person. With
+-- exactly one user (production) existing files go to that user; with none (a
+-- fresh local dev database) there is nothing to assign and it just applies.
+-- Runs in one transaction.
 
 begin;
 
@@ -21,9 +24,9 @@ declare
   pol record;
 begin
   select count(*) into user_count from auth.users;
-  if user_count <> 1 then
+  if user_count > 1 then
     raise exception
-      'Expected exactly 1 user in auth.users (the current owner) but found %. '
+      'Expected at most 1 user in auth.users (the current owner) but found %. '
       'Set v_owner by hand in this script before running it.', user_count;
   end if;
   select id into v_owner from auth.users;
